@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Easy LAN Cube</title>
+    <script src="https://unpkg.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #121212; color: white; font-family: sans-serif; touch-action: none; }
+        #lobby { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; z-index: 100; }
+        .lan-btn { padding: 20px 40px; font-size: 24px; background: #27ae60; color: white; border: none; border-radius: 50px; cursor: pointer; box-shadow: 0 5px 15px rgba(0,0,0,0.3); }
+        .player { position: absolute; width: 50px; height: 50px; border-radius: 10px; display: none; align-items: center; justify-content: center; font-weight: bold; }
+        #p1 { background: #3498db; box-shadow: 0 0 20px #3498db; }
+        #p2 { background: #e74c3c; box-shadow: 0 0 20px #e74c3c; }
+        #joy { position: absolute; bottom: 50px; left: 50px; width: 100px; height: 100px; background: rgba(255,255,255,0.1); border-radius: 50%; display: none; border: 2px solid white; }
+        #stick { position: absolute; top: 25px; left: 25px; width: 50px; height: 50px; background: white; border-radius: 50%; opacity: 0.5; }
+    </style>
+</head>
+<body>
+
+    <div id="lobby">
+        <button class="lan-btn" onclick="startLAN()">SPELA LAN</button>
+        <p id="status">Tryck för att hitta kompis...</p>
+    </div>
+
+    <div id="joy"><div id="stick"></div></div>
+    <div id="p1" class="player">P1</div>
+    <div id="p2" class="player">P2</div>
+
+    <script>
+        const roomID = "gemensamt-lan-rum-123"; // Fast ID så ni hittar varandra direkt
+        let peer, conn, isHost = false;
+        let p1 = { x: 100, y: 200 }, p2 = { x: 400, y: 200 };
+        let myInput = { x: 0, y: 0 };
+
+        function startLAN() {
+            document.getElementById("status").innerText = "Ansluter...";
+            peer = new Peer();
+
+            peer.on('open', (id) => {
+                // Försök ansluta till rummet
+                const connection = peer.connect(roomID);
+                setupConnection(connection);
+
+                // Om ingen svarar inom 1 sek, bli host själv
+                setTimeout(() => {
+                    if (!conn) {
+                        peer.destroy();
+                        peer = new Peer(roomID);
+                        isHost = true;
+                        peer.on('connection', (c) => setupConnection(c));
+                        document.getElementById("status").innerText = "Väntar på kompis...";
+                    }
+                }, 1000);
+            });
+        }
+
+        function setupConnection(c) {
+            conn = c;
+            conn.on('open', () => {
+                document.getElementById("lobby").style.display = "none";
+                document.querySelectorAll(".player").forEach(p => p.style.display = "flex");
+                if ('ontouchstart' in window) document.getElementById("joy").style.display = "block";
+                
+                setInterval(() => conn.send(isHost ? p1 : p2), 20);
+            });
+            conn.on('data', data => { if (isHost) p2 = data; else p1 = data; });
+        }
+
+        // Kontroller
+        const keys = {};
+        window.onkeydown = e => keys[e.key.toLowerCase()] = true;
+        window.onkeyup = e => keys[e.key.toLowerCase()] = false;
+
+        const joy = document.getElementById("joy");
+        const stick = document.getElementById("stick");
+        joy.ontouchmove = e => {
+            const r = joy.getBoundingClientRect();
+            const t = e.touches[0];
+            myInput.x = (t.clientX - (r.left + 50)) / 10;
+            myInput.y = (t.clientY - (r.top + 50)) / 10;
+            stick.style.transform = `translate(${myInput.x*3}px, ${myInput.y*3}px)`;
+        };
+        joy.ontouchend = () => { myInput = {x:0, y:0}; stick.style.transform = "none"; };
+
+        function update() {
+            let dx = myInput.x || (keys.d ? 5 : keys.a ? -5 : 0);
+            let dy = myInput.y || (keys.s ? 5 : keys.w ? -5 : 0);
+
+            if (isHost) { p1.x += dx; p1.y += dy; } 
+            else if (conn) { p2.x += dx; p2.y += dy; }
+
+            document.getElementById("p1").style.left = p1.x + "px";
+            document.getElementById("p1").style.top = p1.y + "px";
+            document.getElementById("p2").style.left = p2.x + "px";
+            document.getElementById("p2").style.top = p2.y + "px";
+            requestAnimationFrame(update);
+        }
+        update();
+    </script>
+</body>
+</html>
